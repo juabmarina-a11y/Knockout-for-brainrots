@@ -1,0 +1,116 @@
+--[[
+    PREDICTIVE TARGET TRACKER V28
+    - FUNÇÃO: Mostra a mira e prevê o local de impacto/chegada.
+    - VISUAL: Laser + Círculo de Impacto no chão.
+    - ALERTA: Muda para Vermelho se o alvo for VOCÊ.
+--]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local lp = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- --- INTERFACE ---
+local UI = Instance.new("ScreenGui", game.CoreGui)
+local Main = Instance.new("Frame", UI)
+Main.Size = UDim2.new(0, 230, 0, 110)
+Main.Position = UDim2.new(0.05, 0, 0.3, 0)
+Main.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+Main.Active = true
+Main.Draggable = true
+Instance.new("UICorner", Main)
+
+local ToggleBtn = Instance.new("TextButton", Main)
+ToggleBtn.Size = UDim2.new(0.9, 0, 0, 70)
+ToggleBtn.Position = UDim2.new(0.05, 0, 0.18, 0)
+ToggleBtn.Text = "MOSTRAR TRAJETÓRIAS: OFF"
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+ToggleBtn.TextColor3 = Color3.new(1, 1, 1)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextWrapped = true
+Instance.new("UICorner", ToggleBtn)
+
+-- --- LÓGICA DE RASTREIO E PREVISÃO ---
+local tracking = false
+local cache = {}
+
+local function createDrawings()
+    return {
+        line = Drawing.new("Line"),
+        circle = Drawing.new("Circle")
+    }
+end
+
+RunService.RenderStepped:Connect(function()
+    if not tracking then
+        for _, d in pairs(cache) do 
+            d.line.Visible = false 
+            d.circle.Visible = false 
+        end
+        return
+    end
+
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= lp and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local char = player.Character
+            local hrp = char.HumanoidRootPart
+            local head = char:FindFirstChild("Head") or hrp
+            
+            if not cache[player.Name] then cache[player.Name] = createDrawings() end
+            local d = cache[player.Name]
+
+            -- Raycast para detectar o ponto de impacto (onde eles vão jogar/ir)
+            local rayParams = RaycastParams.new()
+            rayParams.FilterDescendantsInstances = {char, lp.Character}
+            rayParams.FilterType = Enum.RaycastFilterType.Exclude
+            
+            -- O laser segue a direção da cabeça/olhar
+            local ray = workspace:Raycast(head.Position, head.CFrame.LookVector * 150, rayParams)
+            local hitPos = ray and ray.Position or (head.Position + (head.CFrame.LookVector * 150))
+
+            -- Conversão para coordenadas da tela
+            local startPos, onScreen1 = Camera:WorldToViewportPoint(head.Position)
+            local endPos, onScreen2 = Camera:WorldToViewportPoint(hitPos)
+
+            if onScreen1 or onScreen2 then
+                -- 1. DESENHA A LINHA (Laser de Mira)
+                d.line.From = Vector2.new(startPos.X, startPos.Y)
+                d.line.To = Vector2.new(endPos.X, endPos.Y)
+                d.line.Thickness = 2
+                
+                -- 2. DESENHA O CÍRCULO (Ponto de Impacto no Chão)
+                d.circle.Position = Vector2.new(endPos.X, endPos.Y)
+                d.circle.Radius = 6
+                d.circle.Filled = true
+
+                -- 3. ALERTA DE COLISÃO (Saber se vão te atingir)
+                local distanceToMe = (hitPos - lp.Character.HumanoidRootPart.Position).Magnitude
+                if distanceToMe < 6 then
+                    -- PERIGO: Estão mirando ou vindo na sua direção
+                    d.line.Color = Color3.new(1, 0, 0)
+                    d.circle.Color = Color3.new(1, 0, 0)
+                    d.circle.Radius = 12 -- Aumenta o círculo para destacar o perigo
+                    d.line.Transparency = 1
+                else
+                    -- SEGURO: Estão olhando para outro lado
+                    d.line.Color = Color3.new(0, 1, 0.5) -- Verde Neon
+                    d.circle.Color = Color3.new(0, 1, 0.5)
+                    d.circle.Radius = 6
+                    d.line.Transparency = 0.5
+                end
+
+                d.line.Visible = true
+                d.circle.Visible = true
+            else
+                d.line.Visible = false
+                d.circle.Visible = false
+            end
+        end
+    end
+end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+    tracking = not tracking
+    ToggleBtn.Text = tracking and "SISTEMA DE PREVISÃO: ATIVO" or "MOSTRAR TRAJETÓRIAS: OFF"
+    ToggleBtn.BackgroundColor3 = tracking and Color3.fromRGB(0, 120, 255) or Color3.fromRGB(40, 40, 40)
+end)
